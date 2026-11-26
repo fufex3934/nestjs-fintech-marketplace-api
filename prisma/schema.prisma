@@ -1,0 +1,164 @@
+generator client {
+  provider = "prisma-client-js"
+}
+
+datasource db {
+  provider = "postgresql"
+  url      = env("DATABASE_URL")
+}
+
+enum Role {
+  ADMIN
+  OPERATOR
+  BUYER
+  VENDOR
+}
+
+enum QuotationStatus {
+  OPEN
+  QUOTED
+  ACCEPTED
+  CLOSED
+  EXPIRED
+}
+
+enum QuoteStatus {
+  PENDING
+  SUBMITTED
+  ACCEPTED
+  REJECTED
+}
+
+enum TransactionStatus {
+  PENDING
+  COMPLETED
+  FAILED
+}
+
+model User {
+  id           String   @id @default(cuid())
+  email        String   @unique
+  name         String
+  passwordHash String   @map("password_hash")
+  role         Role     @default(BUYER)
+  active       Boolean  @default(true)
+  createdAt    DateTime @default(now()) @map("created_at")
+  updatedAt    DateTime @updatedAt @map("updated_at")
+
+  refreshTokens RefreshToken[]
+  vendorProfile VendorProfile?
+  quotations    Quotation[]
+  transactions  Transaction[]
+
+  @@map("users")
+}
+
+model RefreshToken {
+  id        String    @id @default(cuid())
+  userId    String    @map("user_id")
+  tokenHash String    @map("token_hash")
+  expiresAt DateTime  @map("expires_at")
+  revokedAt DateTime? @map("revoked_at")
+  createdAt DateTime  @default(now()) @map("created_at")
+
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@index([userId])
+  @@map("refresh_tokens")
+}
+
+model Category {
+  id   String @id @default(cuid())
+  slug String @unique
+  name String
+
+  vendors    VendorProfile[]
+  quotations Quotation[]
+
+  @@map("categories")
+}
+
+model VendorProfile {
+  id           String  @id @default(cuid())
+  userId       String  @unique @map("user_id")
+  companyName  String  @map("company_name")
+  verified     Boolean @default(false)
+  responseRate Float   @default(0.8) @map("response_rate")
+
+  user       User              @relation(fields: [userId], references: [id], onDelete: Cascade)
+  categories Category[]
+  invites    QuotationInvite[]
+  quotes     Quote[]
+
+  @@map("vendor_profiles")
+}
+
+model Quotation {
+  id           String          @id @default(cuid())
+  buyerId      String          @map("buyer_id")
+  categoryId   String          @map("category_id")
+  title        String
+  requirements Json
+  status       QuotationStatus @default(OPEN)
+  expiresAt    DateTime        @map("expires_at")
+  createdAt    DateTime        @default(now()) @map("created_at")
+  updatedAt    DateTime        @updatedAt @map("updated_at")
+
+  buyer    User              @relation(fields: [buyerId], references: [id])
+  category Category          @relation(fields: [categoryId], references: [id])
+  invites  QuotationInvite[]
+  quotes   Quote[]
+
+  @@index([categoryId, status])
+  @@index([buyerId])
+  @@map("quotations")
+}
+
+model QuotationInvite {
+  id          String   @id @default(cuid())
+  quotationId String   @map("quotation_id")
+  vendorId    String   @map("vendor_id")
+  invitedAt   DateTime @default(now()) @map("invited_at")
+
+  quotation Quotation     @relation(fields: [quotationId], references: [id], onDelete: Cascade)
+  vendor    VendorProfile @relation(fields: [vendorId], references: [id], onDelete: Cascade)
+
+  @@unique([quotationId, vendorId])
+  @@map("quotation_invites")
+}
+
+model Quote {
+  id           String      @id @default(cuid())
+  quotationId  String      @map("quotation_id")
+  vendorId     String      @map("vendor_id")
+  amount       Decimal     @db.Decimal(12, 2)
+  currency     String      @default("ETB")
+  leadTimeDays Int         @map("lead_time_days")
+  notes        String?
+  status       QuoteStatus @default(SUBMITTED)
+  createdAt    DateTime    @default(now()) @map("created_at")
+
+  quotation Quotation     @relation(fields: [quotationId], references: [id], onDelete: Cascade)
+  vendor    VendorProfile @relation(fields: [vendorId], references: [id], onDelete: Cascade)
+
+  @@unique([quotationId, vendorId])
+  @@map("quotes")
+}
+
+model Transaction {
+  id             String            @id @default(cuid())
+  userId         String            @map("user_id")
+  reference      String            @unique
+  idempotencyKey String            @unique @map("idempotency_key")
+  amount         Decimal           @db.Decimal(12, 2)
+  currency       String            @default("ETB")
+  type           String
+  status         TransactionStatus @default(COMPLETED)
+  metadata       Json?
+  createdAt      DateTime          @default(now()) @map("created_at")
+
+  user User @relation(fields: [userId], references: [id])
+
+  @@index([userId, createdAt(sort: Desc)])
+  @@map("transactions")
+}
